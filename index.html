@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ball Pit Playground - 3D Interactive Experience</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Arial', sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f0f23 100%);
+            overflow: hidden;
+            height: 100vh;
+            color: white;
+        }
+        
+        #root {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+        }
+        
+        .ui-overlay {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 1000;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 20px;
+            border-radius: 15px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .ui-overlay h1 {
+            color: #ff6b6b;
+            margin-bottom: 10px;
+            font-size: 1.5rem;
+        }
+        
+        .controls {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        
+        .control-button {
+            padding: 10px 15px;
+            background: linear-gradient(45deg, #ff6b6b, #4ecdc4);
+            border: none;
+            border-radius: 25px;
+            color: white;
+            cursor: pointer;
+            font-weight: bold;
+            transition: transform 0.2s ease;
+        }
+        
+        .control-button:hover {
+            transform: scale(1.05);
+        }
+        
+        .instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            z-index: 1000;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 10px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            max-width: 300px;
+        }
+        
+        .instructions h3 {
+            color: #4ecdc4;
+            margin-bottom: 5px;
+        }
+        
+        .instructions p {
+            font-size: 0.9rem;
+            opacity: 0.9;
+            line-height: 1.4;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    
+    <div class="ui-overlay">
+        <h1>🎪 Ball Pit Playground</h1>
+        <div class="controls">
+            <button class="control-button" onclick="addBalls()">Add More Balls! 🎈</button>
+            <button class="control-button" onclick="resetBalls()">Reset Scene 🔄</button>
+            <button class="control-button" onclick="toggleGravity()">Toggle Gravity 🌍</button>
+        </div>
+    </div>
+    
+    <div class="instructions">
+        <h3>How to Play:</h3>
+        <p>• Click and drag to rotate the camera<br>
+        • Scroll to zoom in/out<br>
+        • Click anywhere to add a new ball<br>
+        • Watch the physics magic happen!</p>
+    </div>
+
+    <!-- React and Three.js CDN -->
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/three@0.155.0/build/three.min.js"></script>
+    <script src="https://unpkg.com/@react-three/fiber@8.13.0/dist/index.umd.js"></script>
+    <script src="https://unpkg.com/@react-three/drei@9.80.0/dist/index.umd.js"></script>
+    <script src="https://unpkg.com/@react-three/cannon@6.6.0/dist/index.umd.js"></script>
+    
+    <script type="text/babel" data-type="module">
+        const { useState, useRef, useEffect, Suspense } = React;
+        const { Canvas } = window.ReactThreeFiber;
+        const { OrbitControls, Environment } = window.Drei;
+        const { Physics, usePlane, useSphere } = window.Cannon;
+        
+        // Circus ball colors
+        const ballColors = [
+            '#ff6b6b', '#4ecdc4', '#45b7d1', '#96ceb4', 
+            '#feca57', '#ff9ff3', '#54a0ff', '#5f27cd',
+            '#00d2d3', '#ff9f43', '#10ac84', '#ee5a52'
+        ];
+        
+        function Ball({ position, color }) {
+            const [ref, api] = useSphere(() => ({
+                mass: 1,
+                position,
+                material: {
+                    friction: 0.1,
+                    restitution: 0.8
+                }
+            }));
+            
+            const meshRef = useRef();
+            
+            useEffect(() => {
+                const unsubscribe = api.position.subscribe((p) => {
+                    if (meshRef.current) {
+                        meshRef.current.position.set(...p);
+                    }
+                });
+                
+                const unsubscribeRotation = api.rotation.subscribe((r) => {
+                    if (meshRef.current) {
+                        meshRef.current.rotation.set(...r);
+                    }
+                });
+                
+                return () => {
+                    unsubscribe();
+                    unsubscribeRotation();
+                };
+            }, [api]);
+            
+            return (
+                <mesh ref={meshRef} castShadow receiveShadow>
+                    <sphereGeometry args={[0.5, 32, 32]} />
+                    <meshStandardMaterial 
+                        color={color} 
+                        roughness={0.3}
+                        metalness={0.1}
+                        emissive={color}
+                        emissiveIntensity={0.1}
+                    />
+                </mesh>
+            );
+        }
+        
+        function Plane({ ...props }) {
+            const [ref] = usePlane(() => ({ 
+                rotation: [-Math.PI / 2, 0, 0], 
+                position: [0, -5, 0],
+                ...props 
+            }));
+            
+            return (
+                <mesh ref={ref} receiveShadow>
+                    <planeGeometry args={[20, 20]} />
+                    <meshStandardMaterial 
+                        color="#2c3e50" 
+                        roughness={0.8}
+                        metalness={0.1}
+                    />
+                </mesh>
+            );
+        }
+        
+        function Walls() {
+            // Front wall
+            const [frontWall] = usePlane(() => ({ 
+                rotation: [0, 0, 0], 
+                position: [0, 0, -8] 
+            }));
+            
+            // Back wall  
+            const [backWall] = usePlane(() => ({ 
+                rotation: [0, Math.PI, 0], 
+                position: [0, 0, 8] 
+            }));
+            
+            // Left wall
+            const [leftWall] = usePlane(() => ({ 
+                rotation: [0, Math.PI / 2, 0], 
+                position: [-8, 0, 0] 
+            }));
+            
+            // Right wall
+            const [rightWall] = usePlane(() => ({ 
+                rotation: [0, -Math.PI / 2, 0], 
+                position: [8, 0, 0] 
+            }));
+            
+            const wallMaterial = (
+                <meshStandardMaterial 
+                    color="#34495e" 
+                    transparent 
+                    opacity={0.3}
+                    roughness={0.7}
+                />
+            );
+            
+            return (
+                <>
+                    <mesh ref={frontWall} receiveShadow>
+                        <planeGeometry args={[16, 10]} />
+                        {wallMaterial}
+                    </mesh>
+                    <mesh ref={backWall} receiveShadow>
+                        <planeGeometry args={[16, 10]} />
+                        {wallMaterial}
+                    </mesh>
+                    <mesh ref={leftWall} receiveShadow>
+                        <planeGeometry args={[16, 10]} />
+                        {wallMaterial}
+                    </mesh>
+                    <mesh ref={rightWall} receiveShadow>
+                        <planeGeometry args={[16, 10]} />
+                        {wallMaterial}
+                    </mesh>
+                </>
+            );
+        }
+        
+        function BallPitScene({ balls, onAddBall }) {
+            const handleClick = (event) => {
+                if (event.intersections.length > 0) {
+                    const point = event.intersections[0].point;
+                    onAddBall([point.x, point.y + 2, point.z]);
+                }
+            };
+            
+            return (
+                <Physics gravity={[0, -9.8, 0]} broadphase="Naive">
+                    <Plane />
+                    <Walls />
+                    
+                    {balls.map((ball, index) => (
+                        <Ball 
+                            key={index} 
+                            position={ball.position} 
+                            color={ball.color} 
+                        />
+                    ))}
+                    
+                    <group onClick={handleClick}>
+                        <mesh position={[0, 0, 0]} visible={false}>
+                            <planeGeometry args={[100, 100]} />
+                            <meshBasicMaterial transparent opacity={0} />
+                        </mesh>
+                    </group>
+                </Physics>
+            );
+        }
+        
+        function App() {
+            const [balls, setBalls] = useState(() => {
+                // Generate initial balls
+                const initialBalls = [];
+                for (let i = 0; i < 20; i++) {
+                    initialBalls.push({
+                        position: [
+                            (Math.random() - 0.5) * 10,
+                            Math.random() * 8 + 2,
+                            (Math.random() - 0.5) * 10
+                        ],
+                        color: ballColors[Math.floor(Math.random() * ballColors.length)]
+                    });
+                }
+                return initialBalls;
+            });
+            
+            const [gravity, setGravity] = useState(-9.8);
+            
+            const addBall = (position = null) => {
+                const newBall = {
+                    position: position || [
+                        (Math.random() - 0.5) * 6,
+                        Math.random() * 5 + 8,
+                        (Math.random() - 0.5) * 6
+                    ],
+                    color: ballColors[Math.floor(Math.random() * ballColors.length)]
+                };
+                setBalls(prev => [...prev, newBall]);
+            };
+            
+            // Global functions for UI buttons
+            window.addBalls = () => {
+                for (let i = 0; i < 5; i++) {
+                    setTimeout(() => addBall(), i * 100);
+                }
+            };
+            
+            window.resetBalls = () => {
+                setBalls([]);
+                setTimeout(() => {
+                    const newBalls = [];
+                    for (let i = 0; i < 15; i++) {
+                        newBalls.push({
+                            position: [
+                                (Math.random() - 0.5) * 8,
+                                Math.random() * 6 + 8,
+                                (Math.random() - 0.5) * 8
+                            ],
+                            color: ballColors[Math.floor(Math.random() * ballColors.length)]
+                        });
+                    }
+                    setBalls(newBalls);
+                }, 100);
+            };
+            
+            window.toggleGravity = () => {
+                setGravity(prev => prev === 0 ? -9.8 : 0);
+            };
+            
+            return (
+                <Canvas
+                    shadows
+                    camera={{ position: [0, 8, 15], fov: 60 }}
+                    gl={{ antialias: true, alpha: false }}
+                >
+                    <color attach="background" args={['#0a0a15']} />
+                    
+                    {/* Lighting */}
+                    <ambientLight intensity={0.4} />
+                    <directionalLight
+                        position={[5, 10, 5]}
+                        intensity={1}
+                        castShadow
+                        shadow-mapSize-width={2048}
+                        shadow-mapSize-height={2048}
+                        shadow-camera-far={50}
+                        shadow-camera-left={-20}
+                        shadow-camera-right={20}
+                        shadow-camera-top={20}
+                        shadow-camera-bottom={-20}
+                    />
+                    <pointLight position={[-5, 5, -5]} intensity={0.5} color="#4ecdc4" />
+                    <pointLight position={[5, 5, 5]} intensity={0.5} color="#ff6b6b" />
+                    
+                    <Suspense fallback={null}>
+                        <BallPitScene balls={balls} onAddBall={addBall} />
+                        <OrbitControls
+                            enablePan={true}
+                            enableZoom={true}
+                            enableRotate={true}
+                            minDistance={5}
+                            maxDistance={30}
+                            maxPolarAngle={Math.PI / 2.1}
+                        />
+                        <Environment preset="night" />
+                    </Suspense>
+                </Canvas>
+            );
+        }
+        
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+    
+    <!-- Babel for JSX transformation -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</body>
+</html>
